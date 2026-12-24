@@ -253,3 +253,12 @@ describe("Flag.enabled", () => {
     }),
   )
 })
+
+test("compaction_thresholds follows the development and release rollout", () => {
+  const enabled = (channel: string, overrides?: string) =>
+    Flag.resolve({ entries: [], channel, overrides }).compaction_thresholds.enabled
+  expect(enabled("dev")).toBe(true)
+  expect(enabled("latest")).toBe(false)
+  expect(enabled("latest", "compaction_thresholds")).toBe(true)
+  expect(enabled("dev", "-compaction_thresholds")).toBe(false)
+})

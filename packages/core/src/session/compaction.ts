@@ -15,6 +15,7 @@ import type { SessionError } from "@opencode/schema/session-error"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { Cause, Clock, Context, DateTime, Effect, Exit, Fiber, Layer, Result, Scope, Stream } from "effect"
 import { Agent } from "../agent.js"
+import { Flag } from "../flag.js"
 import { Bus } from "../bus.js"
 import { Database } from "../database/database.js"
 import { aiClient } from "../effect/app-node-platform.js"
@@ -270,6 +271,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const agents = yield* Agent.Service
+    const flags = yield* Flag.Service
     const bus = yield* Bus.Service
     const jobs = yield* Job.Service
     const llm = yield* AI.Service
@@ -318,6 +320,14 @@ export const layer = Layer.effect(
       return { context: model === context.model ? context : { ...context, model }, cap }
     })
 
+    const automaticCeiling = (context: SessionContext.Loaded, settings: Settings) => {
+      if (!flags.current().compaction_thresholds.enabled) return calculateCeiling(context.model.limit, settings.buffer)
+      return triggerCeiling(context.model.limit, settings.buffer, context.model.compactionThreshold, {
+        percent: context.model.compactionThresholdPercent,
+        thresholds: settings.thresholds,
+      })
+    }
+
     const compact = Effect.fn("SessionCompaction.compact")(function* (trigger: Trigger): Effect.fn.Return<Outcome> {
       const settings = state.get()
       const context = trigger.context
@@ -330,10 +340,7 @@ export const layer = Layer.effect(
         // in this step; selectModel below keeps its own B-based summary budget untouched.
         !due(
           context,
-          triggerCeiling(context.model.limit, settings.buffer, context.model.compactionThreshold, {
-            percent: context.model.compactionThresholdPercent,
-            thresholds: settings.thresholds,
-          }),
+          automaticCeiling(context, settings),
           trigger.estimate,
         )
       )
@@ -392,10 +399,7 @@ export const layer = Layer.effect(
       // WHY (pQp): background preparation uses the same E as the auto decision, so it starts ahead
       // of the (possibly lowered) threshold - but preparing and applying stay separate; the summary
       // is still only swapped in when compaction is due.
-      const ceiling = triggerCeiling(context.model.limit, settings.buffer, context.model.compactionThreshold, {
-        percent: context.model.compactionThresholdPercent,
-        thresholds: settings.thresholds,
-      })
+      const ceiling = automaticCeiling(context, settings)
       const estimate = given ?? estimatePrompt(context)
       const first = context.messages.find((message) => hasMeasuredPrompt(message, context.model.ref))
       const cycleStart = first?.type === "assistant" && first.tokens ? promptTokens(first.tokens) : 0
@@ -1046,6 +1050,7 @@ export const node = makeLocationNode({
   deps: [
     Agent.node,
     Bus.node,
+    Flag.node,
     Database.node,
     Job.node,
     aiClient,

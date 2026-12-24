@@ -200,6 +200,8 @@ compaction; `summary` uses OpenCode's own.
 
 **Automatic compaction thresholds**
 
+Enable `experimental.compaction_thresholds` in release builds to use these settings. With the flag off, only the buffered ceiling applies.
+
 Set `settings.compactionThreshold` on a provider or model to trigger automatic compaction at a fixed input size instead of a share of the window:
 
 ```jsonc title="opencode.jsonc"
